@@ -6,9 +6,9 @@ SEC EDGAR (10-K/10-Q) data source for [Trail](https://github.com/trail-language)
 ## Provides
 
 - **Statements** (annual 10-K + quarterly 10-Q): `income.*`, `balance.*`, `cash.*` - revenue,
-  cogs, operating/net income, interest, tax, EPS, balance-sheet lines (assets, liabilities,
-  equity, receivables, inventory, payables, debt, goodwill, ...), and cash-flow lines (CFO, CFI,
-  CFF, capex, dividends, ...).
+  cogs, operating/net income, interest, tax, EPS, share counts (basic and diluted),
+  balance-sheet lines (assets, liabilities, equity, receivables, inventory, payables, debt,
+  goodwill, ...), and cash-flow lines (CFO, CFI, CFF, capex, dividends, stock issuance, ...).
 - **Meta**: `meta.sector`, `meta.exchange`, `meta.is_active`, `meta.country` (normalized to
   ISO3). Entity dimension is the default `entity` (no bridge field).
 - **Derived** fields, computed when no single us-gaap tag is reliable:
@@ -22,7 +22,8 @@ SEC EDGAR (10-K/10-Q) data source for [Trail](https://github.com/trail-language)
 
 - **Not provided** (declared unavailable, not fabricated): `price.adj_close`,
   `price.dividends`, `meta.market_cap` - SEC filings carry no market price.
-  `income.weighted_average_shares_diluted` is provided, so a market cap can still be computed
+  `income.weighted_average_shares_diluted` and `income.weighted_average_shares` (basic) are
+  provided, so a market cap can still be computed
   downstream once a price source is joined in.
 
 ## Configure
