@@ -5,24 +5,28 @@ SEC EDGAR (10-K/10-Q) data source for [Trail](https://github.com/trail-language)
 
 ## Provides
 
-- **Statements** (annual 10-K + quarterly 10-Q): `income.*`, `balance.*`, `cash.*` - revenue,
-  cogs, operating/net income, interest, tax, EPS, balance-sheet lines (assets, liabilities,
-  equity, receivables, inventory, payables, debt, goodwill, ...), and cash-flow lines (CFO, CFI,
-  CFF, capex, dividends, ...).
+Every source owns its namespace, so these columns are `edgar.*`. Run `trail catalog edgar` (or
+`? edgar` in the REPL) for the full list of 40.
+
+- **Statements** (annual 10-K + quarterly 10-Q): `edgar.*` - revenue, cogs, operating/net
+  income, interest, tax, EPS, share counts (basic and diluted), balance-sheet lines (assets,
+  liabilities, equity, receivables, inventory, payables, debt, goodwill, ...), and cash-flow
+  lines (CFO, CFI, CFF, capex, dividends, stock issuance, ...).
 - **Meta**: `meta.sector`, `meta.exchange`, `meta.is_active`, `meta.country` (normalized to
-  ISO3). Entity dimension is the default `entity` (no bridge field).
+  ISO3). This is the one namespace sources share, so it is where a precedence chain can
+  coalesce EDGAR with another source. Entity dimension is the default `entity` (no bridge field).
 - **Derived** fields, computed when no single us-gaap tag is reliable:
 
   | Field | Derivation |
   | --- | --- |
-  | `income.gross_profit` | `GrossProfit` tag, else `revenue - cogs` |
-  | `income.ebitda` | `operating_income + depreciation_amortization` (no us-gaap tag) |
-  | `cash.free_cash_flow` | `cfo - abs(capex)` |
-  | `balance.total_debt` | `long_term_debt + short_term_debt` |
+  | `edgar.gross_profit` | `GrossProfit` tag, else `revenue - cogs` |
+  | `edgar.ebitda` | `operating_income + depreciation_amortization` (no us-gaap tag) |
+  | `edgar.free_cash_flow` | `cfo - abs(capex)` |
+  | `edgar.total_debt` | `long_term_debt + short_term_debt` |
 
-- **Not provided** (declared unavailable, not fabricated): `price.adj_close`,
-  `price.dividends`, `meta.market_cap` - SEC filings carry no market price.
-  `income.weighted_average_shares_diluted` is provided, so a market cap can still be computed
+- **Not provided** (declared unavailable, not fabricated): no market price - SEC filings carry
+  none - and so no `meta.market_cap`. `edgar.weighted_average_shares_diluted` and
+  `edgar.weighted_average_shares` (basic) are provided, so a market cap can still be computed
   downstream once a price source is joined in.
 
 ## Configure
@@ -70,7 +74,7 @@ and caches filings locally (under `cache_dir` when set).
 
 ## Point-in-time
 
-Statement fields (`income.*`, `balance.*`, `cash.*`) carry a `__date:filing_date` coordinate: the
+Statement fields (`edgar.*`) carry a `__date:filing_date` coordinate: the
 earliest 10-K/10-Q filing date for each fiscal period, read from `company.facts` (already fetched
 by the statement calls, so this costs no extra network round-trip). A fiscal period can appear in
 more than one filing - a later 10-K's comparative column repeats a prior period under a later

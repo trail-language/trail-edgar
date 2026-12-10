@@ -118,7 +118,10 @@ def to_panel(per_entity, fields: set[str]) -> pl.DataFrame:
 
     for entity, concepts, meta, filing_dates in per_entity:
         series = {f: mapping.resolve_field(f, concepts) for f in numeric_fields}
-        keys = sorted({k for s in series.values() for k in s})
+        # a meta-only request still gets one row per period: the grid is the periods the
+        # fetched statements actually cover (`concepts`), never invented periods
+        pool = series.values() if numeric_fields else concepts.values()
+        keys = sorted({k for s in pool for k in s})
         for key in keys:
             cols["entity"].append(entity)
             cols["time"].append(_period_end(key))

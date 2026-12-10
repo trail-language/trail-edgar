@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import warnings
 
 import polars as pl
 
 from trail.config import ConfigError
 from trail.country import to_iso3
 from trail.source import Capabilities, DataSource, FieldInfo, LoadRequest
+from trail.sources import PanelConformanceWarning
 
 from trail_edgar import convert, mapping
 from trail_edgar import periods as period_util
@@ -128,6 +130,38 @@ def _country_of(company) -> str | None:
     return "USA" if code in _US_STATES else to_iso3(code)
 
 
+def _is_company_not_found(exc: BaseException) -> bool:
+    """Whether `exc` is edgartools' "no such filer" error.
+
+    Matched by class name, not by import: edgartools moved that class between releases (it lives
+    in `edgar.exceptions` on recent versions and not at all on the supported floor, 5.42), so a
+    hard import would break on one end of the supported range to classify a failure on the other.
+    """
+    return any(c.__name__ == "CompanyNotFoundError" for c in type(exc).__mro__)
+
+
+def _warn_period_gaps(panel: pl.DataFrame, tickers: list[str], lo: int, hi: int,
+                      n_periods: int) -> None:
+    """Warn for each ticker/year inside the requested window that the fetch did not reach.
+
+    edgartools returns the N most-recent *fiscal* years; for a company whose fiscal year ends
+    mid-calendar those can start after `lo`, so the early years arrive with no rows at all.
+    Dropping them in silence is indistinguishable from a company that reported nothing, and the
+    row count is the only clue - hence a warning naming the ticker, the years, and the knob
+    (`periods`) that deepens the fetch without widening the window.
+    """
+    have = set(panel.select("entity", pl.col("time").dt.year().alias("y")).iter_rows())
+    for ticker in tickers:
+        missing = [y for y in range(lo, hi + 1) if (ticker, y) not in have]
+        if missing:
+            warnings.warn(
+                f"W-EDGAR-PERIOD-GAP {ticker} has no annual data for "
+                f"{', '.join(str(y) for y in missing)} in the requested {lo}..{hi} window; "
+                f"the {n_periods} most-recent fiscal years fetched do not reach that far back "
+                f"(raise the 'periods' option to fetch more)",
+                PanelConformanceWarning, stacklevel=2)
+
+
 class EdgarSource(DataSource):
     """SEC EDGAR annual financial statements as a Trail panel."""
 
@@ -176,6 +210,7 @@ class EdgarSource(DataSource):
             lo, hi = bounds
             yr = pl.col("time").dt.year()
             panel = panel.filter((yr >= lo) & (yr <= hi))
+            _warn_period_gaps(panel, tickers, lo, hi, n_periods)
         # emit domain columns under the `edgar.*` namespace; meta.* / entity / time pass through.
         renames = {c: mapping.external(c) for c in panel.columns
                    if c in mapping.PROVIDED_FIELDS and mapping.external(c) != c}
@@ -185,10 +220,18 @@ class EdgarSource(DataSource):
         """Fetch the three statements for a ticker at `period` (the network seam)."""
         from edgar import Company
 
-        company = Company(ticker)
-        income = company.income_statement(periods=n_periods, period=period, as_dataframe=True)
-        balance = company.balance_sheet(periods=n_periods, period=period, as_dataframe=True)
-        cashflow = company.cashflow_statement(periods=n_periods, period=period, as_dataframe=True)
+        try:
+            company = Company(ticker)
+            income = company.income_statement(periods=n_periods, period=period, as_dataframe=True)
+            balance = company.balance_sheet(periods=n_periods, period=period, as_dataframe=True)
+            cashflow = company.cashflow_statement(periods=n_periods, period=period, as_dataframe=True)
+        except Exception as e:
+            if not _is_company_not_found(e):
+                raise
+            raise ConfigError(
+                f"E-EDGAR-TICKER no SEC filer matches ticker {ticker!r}; check options.tickers "
+                "(EDGAR keys filers by the ticker on their own filings, not by exchange symbol)"
+            ) from e
         return company, [income, balance, cashflow]
 
     def _meta_for(self, company, fields: set[str]) -> dict:
