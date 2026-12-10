@@ -141,23 +141,27 @@ def _is_company_not_found(exc: BaseException) -> bool:
 
 
 def _warn_period_gaps(panel: pl.DataFrame, tickers: list[str], lo: int, hi: int,
-                      n_periods: int) -> None:
+                      n_periods: int, period: str = "annual") -> None:
     """Warn for each ticker/year inside the requested window that the fetch did not reach.
 
-    edgartools returns the N most-recent *fiscal* years; for a company whose fiscal year ends
+    edgartools returns the N most-recent periods; for a company whose fiscal year ends
     mid-calendar those can start after `lo`, so the early years arrive with no rows at all.
     Dropping them in silence is indistinguishable from a company that reported nothing, and the
     row count is the only clue - hence a warning naming the ticker, the years, and the knob
     (`periods`) that deepens the fetch without widening the window.
+
+    `n_periods` counts fiscal years for an annual request and quarters for a quarterly one
+    (the caller multiplies by four), so the message names the unit it actually counted.
     """
+    unit = "quarters" if period == "quarterly" else "fiscal years"
     have = set(panel.select("entity", pl.col("time").dt.year().alias("y")).iter_rows())
     for ticker in tickers:
         missing = [y for y in range(lo, hi + 1) if (ticker, y) not in have]
         if missing:
             warnings.warn(
-                f"W-EDGAR-PERIOD-GAP {ticker} has no annual data for "
+                f"W-EDGAR-PERIOD-GAP {ticker} has no {period} data for "
                 f"{', '.join(str(y) for y in missing)} in the requested {lo}..{hi} window; "
-                f"the {n_periods} most-recent fiscal years fetched do not reach that far back "
+                f"the {n_periods} most-recent {unit} fetched do not reach that far back "
                 f"(raise the 'periods' option to fetch more)",
                 PanelConformanceWarning, stacklevel=2)
 
@@ -210,7 +214,7 @@ class EdgarSource(DataSource):
             lo, hi = bounds
             yr = pl.col("time").dt.year()
             panel = panel.filter((yr >= lo) & (yr <= hi))
-            _warn_period_gaps(panel, tickers, lo, hi, n_periods)
+            _warn_period_gaps(panel, tickers, lo, hi, n_periods, period)
         # emit domain columns under the `edgar.*` namespace; meta.* / entity / time pass through.
         renames = {c: mapping.external(c) for c in panel.columns
                    if c in mapping.PROVIDED_FIELDS and mapping.external(c) != c}

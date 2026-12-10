@@ -59,3 +59,29 @@ def test_periods_option_raises_the_fetch_depth_above_the_window():
     assert year_bounds({"years": [2020, 2024], "periods": 10}, None) == (10, (2020, 2024))
     # it is a floor, never a cap
     assert year_bounds({"years": [2020, 2024], "periods": 2}, None) == (6, (2020, 2024))
+
+
+# ── the message states the unit it actually counted ─────────────────────────────
+def _gap_message(wired, options: dict, frequency: str | None) -> str:
+    src = wired(options)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        src.load(LoadRequest(fields=frozenset({"edgar.revenue"}), frequency=frequency))
+    gaps = [w for w in caught if "W-EDGAR-PERIOD-GAP" in str(w.message)]
+    assert gaps, [str(w.message) for w in caught]
+    return str(gaps[0].message)
+
+
+def test_annual_gap_counts_fiscal_years(wired):
+    msg = _gap_message(wired, {"tickers": ["AAA"], "years": [2020, 2024]}, None)
+    assert "no annual data" in msg
+    assert "6 most-recent fiscal years" in msg
+
+
+def test_quarterly_gap_counts_quarters_not_fiscal_years(wired):
+    # the driver multiplies the year count by 4 for 10-Q statements, so reporting that
+    # number as "fiscal years" overstates the reach by a factor of four
+    msg = _gap_message(wired, {"tickers": ["AAA"], "years": [2020, 2024]}, "quarterly")
+    assert "fiscal years" not in msg, msg
+    assert "24 most-recent quarters" in msg
+    assert "no quarterly data" in msg
