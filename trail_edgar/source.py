@@ -130,6 +130,16 @@ def _country_of(company) -> str | None:
     return "USA" if code in _US_STATES else to_iso3(code)
 
 
+def _is_company_not_found(exc: BaseException) -> bool:
+    """Whether `exc` is edgartools' "no such filer" error.
+
+    Matched by class name, not by import: edgartools moved that class between releases (it lives
+    in `edgar.exceptions` on recent versions and not at all on the supported floor, 5.42), so a
+    hard import would break on one end of the supported range to classify a failure on the other.
+    """
+    return any(c.__name__ == "CompanyNotFoundError" for c in type(exc).__mro__)
+
+
 def _warn_period_gaps(panel: pl.DataFrame, tickers: list[str], lo: int, hi: int,
                       n_periods: int) -> None:
     """Warn for each ticker/year inside the requested window that the fetch did not reach.
@@ -210,10 +220,18 @@ class EdgarSource(DataSource):
         """Fetch the three statements for a ticker at `period` (the network seam)."""
         from edgar import Company
 
-        company = Company(ticker)
-        income = company.income_statement(periods=n_periods, period=period, as_dataframe=True)
-        balance = company.balance_sheet(periods=n_periods, period=period, as_dataframe=True)
-        cashflow = company.cashflow_statement(periods=n_periods, period=period, as_dataframe=True)
+        try:
+            company = Company(ticker)
+            income = company.income_statement(periods=n_periods, period=period, as_dataframe=True)
+            balance = company.balance_sheet(periods=n_periods, period=period, as_dataframe=True)
+            cashflow = company.cashflow_statement(periods=n_periods, period=period, as_dataframe=True)
+        except Exception as e:
+            if not _is_company_not_found(e):
+                raise
+            raise ConfigError(
+                f"E-EDGAR-TICKER no SEC filer matches ticker {ticker!r}; check options.tickers "
+                "(EDGAR keys filers by the ticker on their own filings, not by exchange symbol)"
+            ) from e
         return company, [income, balance, cashflow]
 
     def _meta_for(self, company, fields: set[str]) -> dict:
