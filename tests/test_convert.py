@@ -54,3 +54,11 @@ def test_to_panel_meta_only_has_no_filing_date_column(statements):
     per_entity = [("AAA", convert.concepts_from_statements(statements), {"meta.sector": "Tech"}, {})]
     panel = convert.to_panel(per_entity, {"meta.sector"})
     assert convert.FILING_DATE_COL not in panel.columns
+
+
+def test_to_panel_meta_only_still_emits_rows(statements):
+    """Audit F6: a meta-only request must not silently drop the resolved meta values."""
+    per_entity = [("AAA", convert.concepts_from_statements(statements), {"meta.sector": "Tech"}, {})]
+    panel = convert.to_panel(per_entity, {"meta.sector"})
+    assert panel.height == 2  # one row per period the fetched statements cover (FY2024, FY2023)
+    assert panel["meta.sector"].to_list() == ["Tech", "Tech"]
